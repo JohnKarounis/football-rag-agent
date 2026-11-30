@@ -157,3 +157,13 @@ def run_graph_with_usage(question, thread_id=None):
 
     input_tokens, output_tokens = count_tokens(usage_callback)
     return answer, input_tokens, output_tokens
+
+
+def save_turn(thread_id, question, answer):
+    """Write a question and its answer into a conversation without running the graph; used for cache hits so follow-ups still have the history."""
+    config = {'configurable': {'thread_id': thread_id}}
+    graph.update_state(
+        config,
+        {'messages': [HumanMessage(content=question), AIMessage(content=answer)]},
+        as_node='output_guardrail'
+    )
