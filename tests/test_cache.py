@@ -20,4 +20,4 @@ def test_not_found_is_not_stored(monkeypatch):
     """NOT_FOUND is never cached, so the question is asked again next time."""
     monkeypatch.setattr(cache, 'answer_cache', {})
     store_answer('Who scored the winner?', NOT_FOUND)
-    assert get_cached_answer('Who scored the winner') is None
+    assert get_cached_answer('Who scored the winner?') is None
