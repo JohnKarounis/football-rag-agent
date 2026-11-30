@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from football_rag import cache
 from football_rag.api import main
 from football_rag.api.schemas import MAX_QUESTION_CHARS
 
@@ -55,3 +56,16 @@ def test_ask_keeps_conversation_id(monkeypatch):
     body = response.json()
     assert response.status_code == 200
     assert body['conversation_id'] == 'abc'
+
+
+def test_repeated_question_is_cached(monkeypatch):
+    """The same first question twice: the second answer comes from the cache."""
+    monkeypatch.setattr(main, 'run_graph_with_usage', fake_agent)
+    monkeypatch.setattr(cache, 'answer_cache', {})
+    first_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?'})
+    first_body = first_response.json()
+    second_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?'})
+    second_body = second_response.json()
+    assert first_body['cached'] is False
+    assert second_body['cached'] is True
+    assert second_body['answer'] == FAKE_ANSWER
