@@ -69,3 +69,14 @@ def test_repeated_question_is_cached(monkeypatch):
     assert first_body['cached'] is False
     assert second_body['cached'] is True
     assert second_body['answer'] == FAKE_ANSWER
+
+
+def test_follow_up_is_not_cached(monkeypatch):
+    """Questions in an existing conversation are never cached."""
+    monkeypatch.setattr(main, 'run_graph_with_usage', fake_agent)
+    monkeypatch.setattr(cache, 'answer_cache', {})
+    first_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?', 'conversation_id': 'abc'})
+    first_body = first_response.json()
+    second_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?', 'conversation_id': 'abc'})
+    second_body = second_response.json()
+    assert second_body['cached'] == False
