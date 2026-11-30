@@ -7,7 +7,8 @@ import uuid
 from fastapi import FastAPI
 
 from football_rag.api.schemas import AskRequest, AskResponse
-from football_rag.agent_graph import run_graph_with_usage
+from football_rag.agent_graph import run_graph_with_usage, save_turn
+from football_rag.cache import get_cached_answer, store_answer
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 logger = logging.getLogger(__name__)
@@ -23,13 +24,31 @@ def health():
 
 @app.post('/v1/ask', response_model=AskResponse)
 def ask(request: AskRequest) -> AskResponse:
-    """Ask the agent a question and reply with the answer, latency, and token usage."""
+    """Ask the agent a question (first questions may be answered from the cache) and reply with the answer, latency, token usage and whether it was cached."""
     question = request.question
     conversation_id = request.conversation_id
-    if conversation_id is None:
+    is_new_conversation = conversation_id is None
+
+    if is_new_conversation:
         conversation_id = str(uuid.uuid4())
     start_time = time.perf_counter()
-    answer, input_tokens, output_tokens = run_graph_with_usage(question, conversation_id)
+    cached_answer = None
+
+    if is_new_conversation:
+        cached_answer = get_cached_answer(question)
+
+    if cached_answer is not None:
+        save_turn(conversation_id, question, cached_answer)
+        answer = cached_answer
+        input_tokens = 0
+        output_tokens = 0
+        cached = True
+    else:
+        answer, input_tokens, output_tokens = run_graph_with_usage(question, conversation_id)
+        cached = False
+        if is_new_conversation:
+            store_answer(question, answer)
+
     latency_ms = (time.perf_counter() - start_time) * 1000
-    logger.info(f'Answered question chars={len(question)} in {latency_ms:.0f}ms, tokens in={input_tokens} out={output_tokens}')
-    return AskResponse(answer=answer, latency_ms=latency_ms, input_tokens=input_tokens, output_tokens=output_tokens, conversation_id=conversation_id)
+    logger.info(f'Answered question chars={len(question)} in {latency_ms:.0f}ms, tokens in={input_tokens} out={output_tokens} cached={cached}')
+    return AskResponse(answer=answer, latency_ms=latency_ms, input_tokens=input_tokens, output_tokens=output_tokens, conversation_id=conversation_id, cached=cached)
