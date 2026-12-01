@@ -18,3 +18,4 @@ class AskResponse(BaseModel):
     input_tokens: int = Field(description="Input tokens across all LLM calls for this request.")
     output_tokens: int = Field(description="Output tokens across all LLM calls for this request.")
     conversation_id: str = Field(description="Id of this conversation; send it with the next question to continue.")
+    cached: bool = Field(description="True if the answer came from the cache instead of the agent.")
