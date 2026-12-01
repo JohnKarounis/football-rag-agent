@@ -159,11 +159,17 @@ def run_graph_with_usage(question, thread_id=None):
     return answer, input_tokens, output_tokens
 
 
-def save_turn(thread_id, question, answer):
-    """Write a question and its answer into a conversation without running the graph; used for cache hits so follow-ups still have the history."""
+def save_turn(thread_id, messages):
+    """Write a stored turn (question, searches, answer) into a conversation without running the graph; used for cache hits so follow-ups and the output guardrail still see the full history."""
     config = {'configurable': {'thread_id': thread_id}}
-    graph.update_state(
-        config,
-        {'messages': [HumanMessage(content=question), AIMessage(content=answer)]},
-        as_node='output_guardrail'
-    )
+    graph.update_state(config, {'messages': messages}, as_node='output_guardrail')
+
+
+def get_turn_messages(thread_id):
+    """Return the messages of the latest turn in a conversation: the question, tool calls, search results and answer."""
+    config = {'configurable': {'thread_id': thread_id}}
+    state = graph.get_state(config)
+    messages = state.values['messages']
+    question_index = find_question_index(messages)
+    results = messages[question_index:]
+    return results

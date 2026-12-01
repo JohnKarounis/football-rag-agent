@@ -1,4 +1,4 @@
-"""In-memory cache of answers to first questions, keyed by the normalized question"""
+"""In-memory cache of first-question turns, keyed by the normalized question."""
 
 from football_rag.agent_graph import NOT_FOUND
 
@@ -10,15 +10,15 @@ def normalize_question(question):
     return question
 
 
-def get_cached_answer(question):
-    """Return the stored answer for this question, or None if it isn't cached."""
+def get_cached_turn(question):
+    """Return the stored turn's messages for this question, or None if it isn't cached."""
     key = normalize_question(question)
     return answer_cache.get(key)
 
 
-def store_answer(question, answer):
-    """Store the answer under the normalized question; NOT_FOUND is never stored."""
-    if answer == NOT_FOUND:
+def store_turn(question, messages):
+    """Store the turn's messages under the normalized question; turns ending in NOT_FOUND are never stored."""
+    if messages[-1].content == NOT_FOUND:
         return 
     key = normalize_question(question)
-    answer_cache[key] = answer
+    answer_cache[key] = messages
