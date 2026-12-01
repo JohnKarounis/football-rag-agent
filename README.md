@@ -4,7 +4,7 @@
 
 Football Q&A built in measured stages: RAG from scratch with numpy, then LangChain, then a tool-calling agent (hand-written loop and LangGraph), then Corrective RAG. Every step is evaluated with LLM-as-judge on tuning and held-out sets. Runs fully local with LM Studio, Qwen and nomic embeddings.
 
-**Status:** Work in progress. The RAG chain, agents, CRAG, evaluation, retrieval experiments, tests, the FastAPI service, input and output guardrails, per-request latency/token tracking, CI, Docker, tracing (self-hosted Langfuse), a Gradio chat UI, a self-correcting retry after the output guardrail and conversation memory are done.
+**Status:** Work in progress. The RAG chain, agents, CRAG, evaluation, retrieval experiments, tests, the FastAPI service, input and output guardrails, per-request latency/token tracking, CI, Docker, tracing (self-hosted Langfuse), a Gradio chat UI, a self-correcting retry after the output guardrail, conversation memory and an answer cache are done.
 
 **Stack:** LM Studio | Qwen | nomic-embed | LangChain | Chroma | LangGraph | FastAPI | Docker | Langfuse | Gradio
 
@@ -98,9 +98,13 @@ Measured on the tuning set in [notebooks/01_retrieval_experiments.ipynb](noteboo
 **Evaluation** (`evaluate.py`): scores the follow-up conversations with and without memory, then each guardrail against its labelled set (input: accuracy, false blocks, missed blocks; output: accuracy, false rejects, missed hallucinations), then runs the chain and each agent on the eval sets and scores the answers with an LLM judge. Unanswerable questions expect a refusal. Each agent call is timed and wrapped in LangChain's usage callback, so every system also gets average latency and input/output tokens per question.
 
 **API** (`api/`): FastAPI service in front of the LangGraph agent.
-- `POST /v1/ask`: takes `{"question": "...", "conversation_id": "..."}` (question 1–500 characters, validated by Pydantic; anything else gets a 422) and returns `{"answer": "...", "latency_ms": ..., "input_tokens": ..., "output_tokens": ..., "conversation_id": "..."}`, with the tokens summed over every LLM call in the request (guardrails included). `conversation_id` is optional: leave it out and the API starts a new conversation and returns its id; send it back with the next question to continue the conversation
+- `POST /v1/ask`: takes `{"question": "...", "conversation_id": "..."}` (question 1–500 characters, validated by Pydantic; anything else gets a 422) and returns `{"answer": "...", "latency_ms": ..., "input_tokens": ..., "output_tokens": ..., "conversation_id": "...", "cached": ...}`, with the tokens summed over every LLM call in the request (guardrails included). `conversation_id` is optional: leave it out and the API starts a new conversation and returns its id; send it back with the next question to continue the conversation
 - `GET /health`: liveness check
-- Interactive docs at `/docs`. Each request is logged with the question length, latency and token counts; the LLM client has a 50-second timeout.
+- Interactive docs at `/docs`. Each request is logged with the question length, latency, token counts and whether it was cached; the LLM client has a 50-second timeout.
+
+**Cache** (`cache.py`): repeated first questions are answered without running the agent. When a question starts a new conversation, the API looks it up in an in-memory dict keyed by the normalized question (lowercased, trimmed). On a miss the agent runs as usual and the whole turn is stored: the question, the tool calls, the search results and the final answer. On a hit the stored turn is written into the new conversation with LangGraph's `update_state` (no model call) and its last message is returned, with `cached: true` and 0 tokens. Follow-ups (requests with a `conversation_id`) are never cached, since their answer depends on the chat, and turns ending in `I couldn't find that.` are never stored, since that can come from a temporary failure such as a Wikipedia timeout.
+
+Storing the whole turn rather than just the answer matters: the first version stored only the question and answer, and a follow-up after a cache hit ("Who did they beat in the final?") was answered correctly from the history (England) but then replaced with `I couldn't find that.`, because the thread had no search results and the output guardrail only accepts facts from search results. With the search results in the cached turn, the same follow-up passes. Measured through the API: a first question 7.9 s, the same question in a new chat 0 ms (cached), the follow-up 2.7 s.
 
 **Docker:** the API runs in a container (`Dockerfile`: `python:3.11-slim`, editable install, uvicorn on `0.0.0.0:8000`). LM Studio stays on the host: `config.py` reads `LMSTUDIO_URL` from the environment (default `http://localhost:1234/v1`), and `docker-compose.yml` sets it to `http://host.docker.internal:1234/v1`. The Chroma index isn't baked into the image; Compose mounts the local `chroma_db/` into the container.
 
@@ -122,7 +126,7 @@ notebooks/
   01_retrieval_experiments.ipynb  numpy RAG baseline and retrieval experiments
 scripts/
   fetch_corpus.py  re-download the Wikipedia corpus
-tests/          unit tests for ingestion, the eval sets, the API, both guardrail routers, tool-context collection, the retry count, the current-question lookup, the step limit and the API's conversation id
+tests/          unit tests for ingestion, the eval sets, the API, both guardrail routers, tool-context collection, the retry count, the current-question lookup, the step limit, the API's conversation id and the answer cache
 .github/workflows/tests.yml  CI: runs the tests on every push and pull request
 Dockerfile      API image
 docker-compose.yml  runs the API container: port 8000, LMSTUDIO_URL, Langfuse URL, .env, chroma_db volume
@@ -141,6 +145,7 @@ src/football_rag/
   output_guardrail.py groundedness check
   llm.py        shared chat model
   tracing.py    optional Langfuse callback handler
+  cache.py      in-memory cache of first-question turns
   gradio_ui.py  Gradio chat UI that calls the API
   rag_chain.py  LangChain RAG chain (LCEL)
   agent_loop.py hand-written agent
@@ -212,6 +217,7 @@ The corpus is committed, so step 3 works offline. `python scripts/fetch_corpus.p
 - The whole conversation is re-sent to the model every turn, so input tokens grow with the length of the chat; there is no trimming or summarising.
 - The input guardrail sees only the previous question, not the whole conversation, and the follow-up set is small (8 two-turn conversations, no longer chats or topic switches).
 - Oyarzabal's winner in the Euro 2024 final isn't in the corpus (it is in a dropped table), so "Who scored their winning goal in the final?" gets `I couldn't find that.`
+- The cache only matches the same question after lowercasing and trimming: "Which team won Euro 2024?" misses where "who won euro 2024?" hits. Matching rewordings would need semantic caching (embedding similarity with a threshold), which risks treating "Euro 2024" and "Euro 2020" as the same question. Like memory, the cache lives in the API process: lost on restart (including every `--reload`), never expires, and Wikipedia-based answers can go stale.
 - The output guardrail misses subtly reversed rules: it infers its way to "supported" even when the context contradicts the answer (1 known miss in its set; prompt changes didn't fix it).
 
 ## License
