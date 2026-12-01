@@ -1,6 +1,7 @@
 """Tests for the API endpoints."""
 
 from fastapi.testclient import TestClient
+from langchain_core.messages import HumanMessage, AIMessage
 
 from football_rag import cache
 from football_rag.api import main
@@ -16,6 +17,11 @@ def fake_agent(question, thread_id=None):
     return FAKE_ANSWER, FAKE_INPUT_TOKENS, FAKE_OUTPUT_TOKENS
 
 
+def fake_turn_messages(thread_id):
+    """Stand-in for get_turn_messages: the fake agent never writes the thread, so return a fixed question and answer."""
+    return [HumanMessage(content='Who won Euro 2024?'), AIMessage(content=FAKE_ANSWER)]
+
+
 def test_health():
     """/health returns 200 with status ok."""
     response = client.get('/health')
@@ -26,6 +32,8 @@ def test_health():
 def test_ask_returns_answer(monkeypatch):
     """/v1/ask returns the answer, latency and token usage."""
     monkeypatch.setattr(main, 'run_graph_with_usage', fake_agent)
+    monkeypatch.setattr(main, 'get_turn_messages', fake_turn_messages)
+    monkeypatch.setattr(cache, 'answer_cache', {})
     response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?'})
     body = response.json()
     assert response.status_code == 200
@@ -61,6 +69,7 @@ def test_ask_keeps_conversation_id(monkeypatch):
 def test_repeated_question_is_cached(monkeypatch):
     """The same first question twice: the second answer comes from the cache."""
     monkeypatch.setattr(main, 'run_graph_with_usage', fake_agent)
+    monkeypatch.setattr(main, 'get_turn_messages', fake_turn_messages)
     monkeypatch.setattr(cache, 'answer_cache', {})
     first_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?'})
     first_body = first_response.json()
@@ -79,4 +88,4 @@ def test_follow_up_is_not_cached(monkeypatch):
     first_body = first_response.json()
     second_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?', 'conversation_id': 'abc'})
     second_body = second_response.json()
-    assert second_body['cached'] == False
+    assert second_body['cached'] is False
