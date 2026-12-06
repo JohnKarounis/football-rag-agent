@@ -6,6 +6,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from football_rag import cache
 from football_rag.api import main
 from football_rag.api.schemas import MAX_QUESTION_CHARS
+from football_rag.agent_graph import NOT_FOUND
 
 client = TestClient(main.app)
 FAKE_ANSWER = "Spain won Euro 2024" 
@@ -89,3 +90,13 @@ def test_follow_up_is_not_cached(monkeypatch):
     second_response = client.post('/v1/ask', json={'question': 'Who won Euro 2024?', 'conversation_id': 'abc'})
     second_body = second_response.json()
     assert second_body['cached'] is False
+
+
+def fake_agent_not_found(question, thread_id=None):
+    """Stand-in for run_graph_with_usage when the agent gives up (e.g. at the step limit)."""
+    return NOT_FOUND, 0, 0
+
+
+def fake_unfinished_turn(thread_id):
+    """Stand-in for get_turn_messages after a step-limit failure: the thread stops mid-search, without NOT_FOUND."""
+    return [HumanMessage(content='loop?'), AIMessage(content='')]
