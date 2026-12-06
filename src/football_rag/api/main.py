@@ -7,7 +7,7 @@ import uuid
 from fastapi import FastAPI
 
 from football_rag.api.schemas import AskRequest, AskResponse
-from football_rag.agent_graph import run_graph_with_usage, save_turn, get_turn_messages
+from football_rag.agent_graph import run_graph_with_usage, save_turn, get_turn_messages, NOT_FOUND
 from football_rag.cache import get_cached_turn, store_turn
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
@@ -46,7 +46,7 @@ def ask(request: AskRequest) -> AskResponse:
     else:
         answer, input_tokens, output_tokens = run_graph_with_usage(question, conversation_id)
         cached = False
-        if is_new_conversation:
+        if is_new_conversation and answer != NOT_FOUND:
             turn_messages = get_turn_messages(conversation_id)
             store_turn(question, turn_messages)
 
