@@ -100,3 +100,15 @@ def fake_agent_not_found(question, thread_id=None):
 def fake_unfinished_turn(thread_id):
     """Stand-in for get_turn_messages after a step-limit failure: the thread stops mid-search, without NOT_FOUND."""
     return [HumanMessage(content='loop?'), AIMessage(content='')]
+
+
+def test_step_limit_answer_is_not_cached(monkeypatch):
+    """A step-limit failure is never cached, so the same question runs the agent again."""
+    monkeypatch.setattr(main, 'run_graph_with_usage', fake_agent_not_found)
+    monkeypatch.setattr(main, 'get_turn_messages', fake_unfinished_turn)
+    monkeypatch.setattr(cache, 'answer_cache', {})
+    first_response = client.post('/v1/ask', json={'question': 'loop?'})
+    first_body = first_response.json()
+    second_response = client.post('/v1/ask', json={'question': 'loop?'})
+    second_body = second_response.json()
+    assert second_body['cached'] is False
