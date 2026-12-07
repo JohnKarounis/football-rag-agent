@@ -8,6 +8,10 @@ Football Q&A built in measured stages: RAG from scratch with numpy, then LangCha
 
 **Stack:** LM Studio | Qwen | nomic-embed | LangChain | Chroma | LangGraph | FastAPI | Docker | Langfuse | Gradio
 
+![Demo of the Gradio chat UI](docs/demo.gif)
+
+*The Gradio UI on the LangGraph agent: a question answered from the docs, a follow-up that uses the chat history ("Where was the final played?"), an off-topic question blocked by the input guardrail, and the first question asked again in a new chat, answered instantly from the cache.*
+
 ## Results
 
 LLM-as-judge (Qwen), judged against reference answers. Latency and tokens are averages per question on the tuning set, measured locally (so latency depends on the GPU); tokens are summed over every LLM call a question makes.
